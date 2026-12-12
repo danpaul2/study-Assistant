@@ -1,0 +1,42 @@
+# Mailpit = local SMTP server + REST mailbox API (the "test inbox" we verify against)
+# n8n    = triggers generation, stores approved output, sends the e-mail
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # web UI + REST API  (MAILPIT_URL)
+      - "1025:1025"   # SMTP
+    environment:
+      MP_MAX_MESSAGES: 500
+
+  n8n:
+    image: n8nio/n8n:latest
+    depends_on: [mailpit]
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_SECURE_COOKIE: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"      # workflows read BACKEND_URL / BACKEND_API_KEY
+      N8N_RESTRICT_FILE_ACCESS_TO: "/files"       # where the 'Store Approved JSON' node may write
+      NODES_EXCLUDE: "[]"
+      BACKEND_URL: "http://host.docker.internal:8000"
+      BACKEND_API_KEY: "${API_KEY:-change-me-please}"
+      GENERIC_TIMEZONE: "Asia/Kolkata"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/seed/workflows:ro
+      - ./n8n/credentials:/seed/credentials:ro
+      - ./data/n8n_files:/files
+    # Seed credentials + workflows on every start, try to activate them, then run n8n.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        n8n import:credentials --input=/seed/credentials/smtp.json ;
+        n8n import:workflow --separate --input=/seed/workflows ;
+        (n8n update:workflow --all --active=true || n8n publish:workflow --all || true) ;
+        exec n8n start
+
+volumes:
+  n8n_data:

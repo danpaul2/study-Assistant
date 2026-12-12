@@ -1,0 +1,21 @@
+OPERATING SYSTEMS - COURSE SYLLABUS (Units 1-3)
+
+Topics the final exam may cover:
+
+1. Process scheduling
+   - Process control block and process states
+   - Context switching
+2. Scheduling algorithms
+   - FCFS, SJF, Round Robin, priority scheduling
+3. Memory management
+   - Paging and the page table
+   - Translation Lookaside Buffer
+   - Virtual memory and page faults
+4. Deadlocks
+   - Necessary conditions
+   - Banker's algorithm
+5. Process synchronization
+   - Race conditions, critical sections, semaphores
+6. Computer networks and the TCP/IP protocol stack
+   - TCP three-way handshake
+   - IP addressing and routing

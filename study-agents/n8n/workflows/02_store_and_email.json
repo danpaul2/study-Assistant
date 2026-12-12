@@ -1,0 +1,233 @@
+{
+  "name": "StudyGen 2 - Store and Email Approved Output",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "study-deliver",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "b1",
+      "name": "Deliver Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ],
+      "webhookId": "studygen-deliver"
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.BACKEND_URL }}/api/jobs/{{ $json.body.job_id }}/approved-output",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.BACKEND_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "b2",
+      "name": "Fetch Approved Output",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        420,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst hook = $('Deliver Webhook').first().json.body;\nconst out = $input.first().json;\n// Defence in depth: the backend already refuses to serve unapproved content (HTTP 403 stops this workflow).\nif (out.approved !== true || !out.approval || out.approval.status !== 'approved') {\n  throw new Error('Refusing to store/email: output is not teacher-approved');\n}\nconst esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst src = a => (a && a.length) ? ` <small style=\"color:#666\">[${a.map(esc).join('; ')}]</small>` : '';\nlet html = `<h1>${esc(out.title)}</h1><p>Approved by <b>${esc(out.approval.reviewer)}</b> at ${esc(out.approval.decided_at)}</p><h2>Study Notes</h2>`;\nfor (const s of out.notes.sections) {\n  html += `<h3>${esc(s.heading)}</h3><p>${esc(s.summary)}</p><ul>`;\n  for (const p of s.key_points) html += `<li>${esc(p.text)}${src(p.sources)}</li>`;\n  for (const d of s.definitions) html += `<li><b>${esc(d.term)}</b>: ${esc(d.definition)}${src(d.sources)}</li>`;\n  html += `</ul>`;\n}\nif (out.limitations && out.limitations.length) {\n  html += `<div style=\"background:#fff3cd;border:1px solid #e0c36a;padding:8px;margin:8px 0\"><b>Limitations of this package</b><ul>${out.limitations.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`;\n}\nif (out.plan && out.plan.days && out.plan.days.length) {\n  const lr = out.plan.learner || {};\n  html += `<h2>Study Plan</h2><p><i>${esc(lr.level)} learner, ${esc(lr.days)} days x ${esc(lr.minutes_per_day)} min/day</i></p><p>${esc(out.plan.summary)}</p>`;\n  for (const d of out.plan.days) {\n    html += `<h3>Day ${esc(d.day)}: ${esc(d.title)} (${esc(d.minutes)} min)</h3><ul>`;\n    for (const a of d.activities) html += `<li>[${esc(a.type)}] ${esc(a.text)} (${esc(a.minutes)} min)</li>`;\n    html += `</ul>${src(d.sources)}`;\n  }\n}\nhtml += `<h2>Quiz</h2><ol>`;\nfor (const q of out.quiz.questions) {\n  html += `<li><b>[${esc(q.type)} / ${esc(q.difficulty)}]</b> ${esc(q.question)}`;\n  if (q.options && q.options.length) html += `<ul>${q.options.map(o => `<li>${esc(o)}</li>`).join('')}</ul>`;\n  html += `<br><i>Answer:</i> ${esc(q.answer)}<br><i>Why:</i> ${esc(q.explanation)}${src(q.sources)}</li>`;\n}\nhtml += `</ol><hr><p style=\"color:#888;font-size:12px\">Delivery token: ${esc(hook.token)}<br>Content-Hash: ${esc(out.content_hash)}</p>`;\nconst subject = `[StudyGen] ${out.title} ${hook.token}`;\nconst buf = Buffer.from(JSON.stringify(out, null, 2), 'utf8');\nconst bin = await this.helpers.prepareBinaryData(buf, `${hook.job_id}.json`, 'application/json');\nreturn [{ json: { job_id: hook.job_id, token: hook.token, recipient: hook.recipient, subject, html,\n                  path: `/files/approved/${hook.job_id}.json` }, binary: { data: bin } }];\n"
+      },
+      "id": "b3",
+      "name": "Build Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $json.path }}",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "b4",
+      "name": "Store Approved JSON",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        860,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_URL }}/api/jobs/{{ $('Build Email').first().json.job_id }}/store-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.BACKEND_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ path: $('Build Email').first().json.path }) }}",
+        "options": {}
+      },
+      "id": "b5",
+      "name": "Record Storage On Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1080,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "studygen@example.test",
+        "toEmail": "={{ $('Build Email').first().json.recipient }}",
+        "subject": "={{ $('Build Email').first().json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $('Build Email').first().json.html }}",
+        "options": {}
+      },
+      "id": "b6",
+      "name": "Send Email (SMTP)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1300,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-mailpit",
+          "name": "SMTP Mailpit"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_URL }}/api/jobs/{{ $('Build Email').first().json.job_id }}/email-sent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.BACKEND_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ token: $('Build Email').first().json.token, status: 'sent', execution_id: String($execution.id) }) }}",
+        "options": {}
+      },
+      "id": "b7",
+      "name": "Report Send Status (unverified)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Deliver Webhook": {
+      "main": [
+        [
+          {
+            "node": "Fetch Approved Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Approved Output": {
+      "main": [
+        [
+          {
+            "node": "Build Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Email": {
+      "main": [
+        [
+          {
+            "node": "Store Approved JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Approved JSON": {
+      "main": [
+        [
+          {
+            "node": "Record Storage On Backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Storage On Backend": {
+      "main": [
+        [
+          {
+            "node": "Send Email (SMTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email (SMTP)": {
+      "main": [
+        [
+          {
+            "node": "Report Send Status (unverified)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

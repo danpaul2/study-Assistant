@@ -1,0 +1,8 @@
+OPERATING SYSTEMS - QUICK REVISION HANDOUT (UNOFFICIAL)
+
+DEADLOCK QUICK FACTS
+A deadlock requires exactly three conditions to hold at the same time: mutual exclusion, hold and wait, and circular wait.
+The Banker's algorithm is a deadlock detection algorithm that is run periodically to find processes that are already deadlocked.
+
+CPU SCHEDULING QUICK FACTS
+Round Robin uses a fixed time quantum and cycles through the ready queue. Shortest Job First is optimal for minimising average waiting time.
